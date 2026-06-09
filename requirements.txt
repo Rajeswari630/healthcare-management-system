@@ -1,1 +1,2 @@
-flask mysql-connector-python matplotlib gunicorn
+flask mysql-connector-python matplotlib 
+gunicorn
