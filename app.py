@@ -1,42 +1,86 @@
+import os
+from urllib.parse import urlparse
+
 from flask import Flask, render_template, request, redirect, session
 import mysql.connector
-import matplotlib.pyplot as plt
 
 app = Flask(__name__)
 
-app.secret_key = "healthcare_secret"
+app.secret_key = os.environ.get("SECRET_KEY", "healthcare_secret")
 
-# Database Connection
-db = mysql.connector.connect(
-    host="localhost",
-    user="root",
-    password="Raje@7997",
-    database="healthcare_db"
-)
 
-cursor = db.cursor()
+def get_db_config():
+    database_url = os.environ.get("DATABASE_URL")
+
+    if database_url:
+        parsed = urlparse(database_url)
+        return {
+            "host": parsed.hostname,
+            "port": parsed.port or 3306,
+            "user": parsed.username,
+            "password": parsed.password,
+            "database": parsed.path.lstrip("/"),
+        }
+
+    return {
+        "host": os.environ.get("DB_HOST", "localhost"),
+        "port": int(os.environ.get("DB_PORT", 3306)),
+        "user": os.environ.get("DB_USER", "root"),
+        "password": os.environ.get("DB_PASSWORD", ""),
+        "database": os.environ.get("DB_NAME", "healthcare_db"),
+    }
+
+
+def get_db_connection():
+    return mysql.connector.connect(**get_db_config())
+
+
+def fetch_one(query, values=None):
+    db = get_db_connection()
+    cursor = db.cursor()
+    try:
+        cursor.execute(query, values or ())
+        return cursor.fetchone()
+    finally:
+        cursor.close()
+        db.close()
+
+
+def fetch_all(query, values=None):
+    db = get_db_connection()
+    cursor = db.cursor()
+    try:
+        cursor.execute(query, values or ())
+        return cursor.fetchall()
+    finally:
+        cursor.close()
+        db.close()
+
+
+def execute_write(query, values=None):
+    db = get_db_connection()
+    cursor = db.cursor()
+    try:
+        cursor.execute(query, values or ())
+        db.commit()
+    finally:
+        cursor.close()
+        db.close()
+
 
 # Login Page
 @app.route('/login', methods=['GET', 'POST'])
 def login():
-
     if request.method == 'POST':
-
         username = request.form['username']
         password = request.form['password']
 
         query = "SELECT * FROM admin WHERE username=%s AND password=%s"
-
         values = (username, password)
-
-        cursor.execute(query, values)
-
-        admin = cursor.fetchone()
+        admin = fetch_one(query, values)
 
         if admin:
-
             session['admin'] = username
-
             return redirect('/')
 
     return render_template("login.html")
@@ -45,50 +89,27 @@ def login():
 # Logout
 @app.route('/logout')
 def logout():
-
     session.pop('admin', None)
-
     return redirect('/login')
 
 
 # Home Page
 @app.route('/')
 def home():
-
     if 'admin' not in session:
-
         return redirect('/login')
 
     search = request.args.get('search')
 
     if search:
-
         query = "SELECT * FROM patients WHERE name LIKE %s"
-
-        cursor.execute(query, ('%' + search + '%',))
-
+        patients = fetch_all(query, ('%' + search + '%',))
     else:
+        patients = fetch_all("SELECT * FROM patients")
 
-        cursor.execute("SELECT * FROM patients")
-
-    patients = cursor.fetchall()
-
-
-    # Total Patients
-    cursor.execute("SELECT COUNT(*) FROM patients")
-    total_patients = cursor.fetchone()[0]
-
-
-    # Total Doctors
-    cursor.execute("SELECT COUNT(*) FROM doctors")
-    total_doctors = cursor.fetchone()[0]
-
-
-    # Total Appointments
-    cursor.execute("SELECT COUNT(*) FROM appointments")
-    total_appointments = cursor.fetchone()[0]
-
-
+    total_patients = fetch_one("SELECT COUNT(*) FROM patients")[0]
+    total_doctors = fetch_one("SELECT COUNT(*) FROM doctors")[0]
+    total_appointments = fetch_one("SELECT COUNT(*) FROM appointments")[0]
 
     return render_template(
         "index.html",
@@ -102,69 +123,50 @@ def home():
 # Doctors Page
 @app.route('/doctors')
 def doctors():
-
-    cursor.execute("SELECT * FROM doctors")
-
-    doctors = cursor.fetchall()
-
+    doctors = fetch_all("SELECT * FROM doctors")
     return render_template("doctors.html", doctors=doctors)
 
 
 # Appointments Page
 @app.route('/appointments')
 def appointments():
-
-    cursor.execute("SELECT * FROM appointments")
-
-    appointments = cursor.fetchall()
-
+    appointments = fetch_all("SELECT * FROM appointments")
     return render_template("appointments.html", appointments=appointments)
+
+
 @app.route('/add_appointment', methods=['GET', 'POST'])
 def add_appointment():
-
     if request.method == 'POST':
-
         patient_id = request.form['patient_id']
         doctor_id = request.form['doctor_id']
         appointment_date = request.form['appointment_date']
         status = request.form['status']
-
-        cursor = db.cursor()   # ✅ IMPORTANT FIX
 
         query = """
         INSERT INTO appointments
         (patient_id, doctor_id, appointment_date, status)
         VALUES (%s, %s, %s, %s)
         """
-
         values = (patient_id, doctor_id, appointment_date, status)
-
-        cursor.execute(query, values)
-
-        db.commit()
+        execute_write(query, values)
 
         return redirect('/appointments')
 
     return render_template("add_appointment.html")
+
+
 # Delete Appointment
 @app.route('/delete_appointment/<int:id>')
 def delete_appointment(id):
-
     query = "DELETE FROM appointments WHERE appointment_id = %s"
-
-    cursor.execute(query, (id,))
-
-    db.commit()
-
+    execute_write(query, (id,))
     return redirect('/appointments')
 
 
 # Register Page
 @app.route('/register', methods=['GET', 'POST'])
 def register():
-
     if request.method == 'POST':
-
         name = request.form['name']
         age = request.form['age']
         gender = request.form['gender']
@@ -174,12 +176,8 @@ def register():
         INSERT INTO patients (name, age, gender, phone)
         VALUES (%s, %s, %s, %s)
         """
-
         values = (name, age, gender, phone)
-
-        cursor.execute(query, values)
-
-        db.commit()
+        execute_write(query, values)
 
         return redirect('/')
 
@@ -189,22 +187,15 @@ def register():
 # Delete Patient
 @app.route('/delete/<int:id>')
 def delete(id):
-
     query = "DELETE FROM patients WHERE patient_id = %s"
-
-    cursor.execute(query, (id,))
-
-    db.commit()
-
+    execute_write(query, (id,))
     return redirect('/')
 
 
 # Edit Patient
 @app.route('/edit/<int:id>', methods=['GET', 'POST'])
 def edit(id):
-
     if request.method == 'POST':
-
         name = request.form['name']
         age = request.form['age']
         gender = request.form['gender']
@@ -215,25 +206,17 @@ def edit(id):
         SET name=%s, age=%s, gender=%s, phone=%s
         WHERE patient_id=%s
         """
-
         values = (name, age, gender, phone, id)
-
-        cursor.execute(query, values)
-
-        db.commit()
+        execute_write(query, values)
 
         return redirect('/')
 
     query = "SELECT * FROM patients WHERE patient_id = %s"
-
-    cursor.execute(query, (id,))
-
-    patient = cursor.fetchone()
+    patient = fetch_one(query, (id,))
 
     return render_template("edit.html", patient=patient)
 
 
 # Run App
 if __name__ == '__main__':
-
     app.run(debug=True)
