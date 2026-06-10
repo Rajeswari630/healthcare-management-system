@@ -7,14 +7,21 @@ app = Flask(__name__)
 app.secret_key = "healthcare_secret"
 
 # Database Connection
-db = mysql.connector.connect(
-    host="localhost",
-    user="root",
-    password="Raje@7997",
-    database="healthcare_db"
-)
 
+import os
+import mysql.connector
+
+db = mysql.connector.connect(
+    host=os.getenv("DB_HOST", "localhost"),
+    user=os.getenv("DB_USER", "root"),
+    password=os.getenv("DB_PASSWORD",
+"Raje@7997"),
+    database=os.getenv("DB_NAME", 
+"healthcare_db"),
+    port=int(os.getenv("DB_PORT", 3306))
+)
 cursor = db.cursor()
+
 
 # Login Page
 @app.route('/login', methods=['GET', 'POST'])
@@ -108,7 +115,6 @@ def doctors():
     doctors = cursor.fetchall()
 
     return render_template("doctors.html", doctors=doctors)
-
 
 # Appointments Page
 @app.route('/appointments')
