@@ -7,18 +7,11 @@ app = Flask(__name__)
 app.secret_key = "healthcare_secret"
 
 # Database Connection
-
-import os
-import mysql.connector
-
 db = mysql.connector.connect(
-    host=os.getenv("DB_HOST", "localhost"),
-    user=os.getenv("DB_USER", "root"),
-    password=os.getenv("DB_PASSWORD",
-"Raje@7997"),
-    database=os.getenv("DB_NAME", 
-"healthcare_db"),
-    port=int(os.getenv("DB_PORT", 3306))
+    host="localhost",
+    user="root",
+    password="Raje@630",
+    database="healthcare_db"
 )
 cursor = db.cursor()
 
